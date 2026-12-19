@@ -957,6 +957,54 @@ public:
     IOReturn setInterruptState(void *interruptRef, UInt32 state) override { return kIOReturnSuccess; }
 };
 OSDefineMetaClassAndStructors(NVRMNVDAFramebuffer, IOFramebuffer)
+
+// HDR6, local 24H32 experiment. CoreDisplay classifies the concrete IOClass
+// by substring. Select its AMD display policy while keeping the original
+// NVIDIA ancestry for NVAccel, NVRM and AGDC. No PCI or accelerator changes.
+// Probe precedes EDID acquisition: this is a board/head gate, not a panel
+// check. The user-space preflight separately checks the connected display.
+class NVRMAMDCompatFramebuffer : public NVRMNVDAFramebuffer {
+    OSDeclareDefaultStructors(NVRMAMDCompatFramebuffer)
+public:
+    IOService *probe(IOService *provider, SInt32 *score) override;
+};
+OSDefineMetaClassAndStructors(NVRMAMDCompatFramebuffer, NVRMNVDAFramebuffer)
+
+static bool hdr6PCIValue(IOService *pci, const char *key, UInt32 expected)
+{
+    OSData *data = OSDynamicCast(OSData, pci->getProperty(key));
+    if (!data || data->getLength() != 4) return false;
+    const UInt8 *p = static_cast<const UInt8 *>(data->getBytesNoCopy());
+    return p && (UInt32(p[0]) | (UInt32(p[1]) << 8) | (UInt32(p[2]) << 16) | (UInt32(p[3]) << 24)) == expected;
+}
+
+static bool hdr6Arg(const char *name, UInt32 expected, bool optional = false)
+{
+    UInt32 value = 0;
+    return PE_parse_boot_argn(name, &value, sizeof value) ? value == expected : optional;
+}
+
+IOService *NVRMAMDCompatFramebuffer::probe(IOService *provider, SInt32 *score)
+{
+    if (!provider || !provider->metaCast("NVRMDisplay")) return nullptr;
+    OSNumber *index = OSDynamicCast(OSNumber, provider->getProperty("fb-index"));
+    if (!index || index->unsigned64BitValue() != 0) return nullptr;
+    IOService *rm = provider->getProvider();
+    if (!rm || !rm->metaCast("NVRM")) return nullptr;
+    IOService *pci = rm->getProvider();
+    if (!pci || !pci->metaCast("IOPCIDevice") ||
+        !hdr6PCIValue(pci, "vendor-id", 0x10de) || !hdr6PCIValue(pci, "device-id", 0x2484) ||
+        !hdr6PCIValue(pci, "subsystem-vendor-id", 0x7377) || !hdr6PCIValue(pci, "subsystem-id", 0x120b))
+        return nullptr;
+    if (!hdr6Arg("nvfb", 1) || !hdr6Arg("nvfbhdr", 1) || !hdr6Arg("nvfb10bit", 1) ||
+        !hdr6Arg("nvfb30bitexp", 1) || !hdr6Arg("nvfb6compat", 1, true) ||
+        !hdr6Arg("nvfbsurround", 0, true) || !hdr6Arg("nvfbigpu", 0, true) ||
+        !hdr6Arg("nvfbbpc", 0, true) || !hdr6Arg("nvfbformat", 0, true) ||
+        !hdr6Arg("nvfbrange", 0, true) || nvrm_driver_off())
+        return nullptr;
+    return NVRMNVDAFramebuffer::probe(provider, score);
+}
+// End HDR6 probe
 struct nvrm_dpy_rec {
     NvKmsKapiDisplay handle; NvKmsKapiConnector connector; NvU32 headMask; NvBool internal;
     NvU32 hdaConnectorType; NvBool mst, connected, vrr; NvU32 edidSize; NvU8 edid[NVKMS_KAPI_EDID_BUFFER_SIZE];
@@ -3373,6 +3421,11 @@ bool NVRMNVDAFramebuffer::start(IOService *provider)
     fKms = (struct NvKmsKapiFunctionsTable *)displayPtrs.kapi;
     fGpuId = (NvU32)propU64(provider, "gpu-id");
     fIndex = (unsigned)propU64(provider, "fb-index");
+    if (fIndex == 0 && metaCast("NVRMAMDCompatFramebuffer")) {
+        setProperty("NVRMHDR6Compat", (unsigned long long)1, 32);
+        FBLOG("HDR6 primary class=%s NVIDIA parent=%u", getMetaClass()->getClassName(),
+              (unsigned)(metaCast("NVRMNVDAFramebuffer") != nullptr));
+    }
     fConnectNotify = nvrmfbCall(connectNotifyFire, this);
     if (!fConnectNotify) { FBLOG("fb%u: connect notification allocation failed -- refusing to start", fIndex); return false; }
     nvrmDiscoverBar1(provider, &fBarLen, &fBar1Base);
