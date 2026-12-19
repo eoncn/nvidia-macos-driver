@@ -51,12 +51,17 @@ kConnectionDisplayParameterCount=13,kConnectionDisplayParameters=14,kIOConnectio
 #define FBLOGV(...) ((void)0)
 static void nvu_copy(void*d,const void*s,size_t n){std::memcpy(d,s,n);}
 static void clock_interval_to_deadline(unsigned ms,int,std::uint64_t*d){*d=ms;} static int kMillisecondScale=1;
+static bool gExp30=false;
+static struct { void recordRead(IOSelect,std::uintptr_t) { __builtin_trap(); } } gHdr5Stats;
 struct OSObject{int refs=1;void retain(){++refs;}void release(){--refs;}};
 class Base{public:IOReturn getAttributeForConnection(IOIndex,IOSelect,std::uintptr_t*){return 77;}};
 struct NVRMNVDAFramebuffer:OSObject,Base{
 using super=Base; bool fDpyLost=false,fHidden=false,fInternal=false,fConnectFired=false; volatile int fConnectOwed=0; unsigned fEdidSize=0,fIndex=0; UInt8 fEdid[256]={};
 volatile int fStopping=0; thread_call_t fConnectNotify=reinterpret_cast<void*>(1);
 struct{void(*proc)(void*,void*);void*target;void*ref;}fConnect{}; unsigned scheduled=0;std::uint64_t deadline=0;
+// This harness drives connection detection and DDC. Depth selection is
+// tested against the production implementation by test_hdr5_depths.py.
+std::uintptr_t hdr5Depth(IOIndex, IOSelect) const { __builtin_trap(); }
 void scheduleCall(thread_call_t,std::uint64_t d){++scheduled;deadline=d;retain();}
 IOReturn getAttributeForConnection(IOIndex,IOSelect,std::uintptr_t*); IOReturn getDDCBlock(IOIndex,UInt32,IOSelect,IOOptionBits,UInt8*,IOByteCount*);
 void notifyConnectionChanged(unsigned); static void connectNotifyFire(thread_call_param_t,thread_call_param_t);
