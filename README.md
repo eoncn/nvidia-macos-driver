@@ -1,5 +1,9 @@
 # NullMoth NVIDIA Driver for macOS
 
+> **Experimental fork branch** · [RTX 3070 HDR and EDR measurements, scope and host tests](docs/HDR-EDR-EXPERIMENT.md)
+>
+> The instructions below describe upstream releases. This branch is a hardware-specific source experiment.
+
 A Metal driver for NVIDIA GeForce cards on macOS 15 Sequoia (Intel Macs and OpenCore PCs). It is open source; the
 kernel extensions, the Metal plugin and the shader translator are in this repository. The 1401 app that installs it
 (Mac and Windows) is its own project: [1401](https://github.com/nullmoth/1401).
